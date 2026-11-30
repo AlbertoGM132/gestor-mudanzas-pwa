@@ -368,3 +368,38 @@ def test_alternativa_explica_el_vehiculo_libre():
     r2 = motor.calcular_presupuesto(e, [(10, 12), (12, 15), (14, 16)], T, True, otro_trabajo_ese_dia="alquiler")
     alt = [a for a in r2["alternativas"] if a["tipo"] == "aprovechando_salida"][0]
     assert "vehículo alquilado libre" in alt["texto"]
+
+
+# ── Segundo precio: fecha flexible (viaje compartido) ────────
+
+def test_porte_pequeno_lejos_da_precio_con_fecha_flexible():
+    # 20 cajas de Huelva a Jerez de los Caballeros (162 km entre casas)
+    job = sol(muebles={}, o_piso="2", o_asc=False, inventory={"otros": "20 cajas"})
+    e, _ = motor.entrada_desde_solicitud(job)
+    e = {**e, "items": {"caja": 20}}
+    r = motor.calcular_presupuesto(e, [(3.0, 6), (162.0, 120), (165.0, 122)], T, False)
+    comp = next(a for a in r["alternativas"] if a["tipo"] == "viaje_compartido")
+    assert comp["parte"] == 0.4                                   # 2 m³ en 12: paga el mínimo, el 40 %
+    assert r["price"] * 0.35 < comp["price"] < r["price"] * 0.7
+    assert motor.calcular(comp["estimate"], {**motor.DEFAULT_TARIFAS, **T})["price"] == comp["price"]   # «Usar» da lo mismo
+
+
+def test_fecha_flexible_no_para_casas_ni_cerca_ni_mucho_volumen():
+    job = sol(muebles={"camas": 2, "armario4": 1})
+    e, _ = motor.entrada_desde_solicitud(job)
+    cerca = motor.calcular_presupuesto(e, [(10.0, 12), (40.0, 35), (45.0, 38)], T, True)
+    assert not any(a["tipo"] == "viaje_compartido" for a in cerca["alternativas"])
+    lejos = motor.calcular_presupuesto(e, [(75.0, 60), (120.0, 90), (95.0, 70)], T, False)
+    assert any(a["tipo"] == "viaje_compartido" for a in lejos["alternativas"])
+    casa = sol(casa="2", muebles={"camas": 1, "sofas": 1})
+    ec, _ = motor.entrada_desde_solicitud(casa)
+    rc = motor.calcular_presupuesto(ec, [(75.0, 60), (120.0, 90), (95.0, 70)], T, False)
+    assert not any(a["tipo"] == "viaje_compartido" for a in rc["alternativas"])
+
+
+def test_mas_de_700_km_se_ve_el_precio_flexible_de_referencia():
+    job = sol(muebles={"comodas": 1, "mesas": 1, "sillas": 1})
+    e, _ = motor.entrada_desde_solicitud(job)
+    prop = motor.proponer_entrada(e, [(20.0, 20), (596.0, 380), (600.0, 385)], None, [], T)
+    assert prop["etiqueta"] == "a_mano" and "price" not in prop
+    assert prop["alternativas"][0]["tipo"] == "viaje_compartido" and prop["alternativas"][0]["price"] < prop["referencia"]["price"]

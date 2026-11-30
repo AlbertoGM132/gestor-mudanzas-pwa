@@ -926,6 +926,9 @@ function renderDetailView(){
     const pe=JSON.parse(JSON.stringify(curJob.proposal.estimate||{}));
     openQuote({...pe,matQty:pe.matQty||{},vehicles:pe.vehicles||[]});
   };
+  if($('btn-quote-wa2'))$('btn-quote-wa2').addEventListener('click',()=>{
+    if(jobStage(curJob)==='solicitud')setStage(curJob,'presupuestado').then(()=>{toast('📨 Marcado como presupuesto enviado','ok');renderDetailView();}).catch(()=>{});
+  });
   if($('btn-quote-wa'))$('btn-quote-wa').addEventListener('click',()=>{
     // El enlace abre WhatsApp; a la vez la solicitud pasa a «Presupuesto enviado»
     if(jobStage(curJob)==='solicitud')setStage(curJob,'presupuestado').then(()=>{toast('📨 Marcado como presupuesto enviado','ok');renderDetailView();}).catch(()=>{});
@@ -964,7 +967,7 @@ const MOTOR_ETQ={lista:['🟢','Lista para enviar'],revisar:['🟡','Revisa un d
 function motorAltEstimate(mp,a){
   const e=JSON.parse(JSON.stringify(mp.estimate||{}));
   if(a.tipo==='un_socio'){e.partners=Math.max(0,(Number(e.partners)||0)-1);e.workers=(Number(e.workers)||0)+1;}
-  if(a.tipo==='furgoneta_justa'&&a.estimate)return {...a.estimate,m3:e.m3};
+  if((a.tipo==='furgoneta_justa'||a.tipo==='viaje_compartido')&&a.estimate)return {...a.estimate,m3:e.m3??a.estimate.m3};
   return e;
 }
 function motorBlock(job){
@@ -1043,6 +1046,10 @@ function quoteSection(job){
       <div class="quote-price"><span>Precio cerrado</span><strong>${fmt(price).replace('.00','')} €</strong></div>
       ${r?`<div class="notes-text" style="color:var(--muted)">Coste ${fmt(r.cost)} € + ${fmt(r.business)} € para el negocio${r.fuel?` · gasoil ${fmt(r.fuel)} €`:''}</div>`:''}
       <div class="quote-msg">${esc(msg)}</div>
+      ${hasPhone&&quoteTwoPricesMessage(job)?`<div class="notes-text" style="margin:10px 0 4px">Porte pequeño y lejos: puedes ofrecerle también la fecha flexible.</div>
+        <div class="quote-msg">${esc(quoteTwoPricesMessage(job))}</div>
+        <a class="btn-wa-big" id="btn-quote-wa2" href="${esc(waLink(job.phone,quoteTwoPricesMessage(job)))}" target="_blank" rel="noopener">📤 Enviar con los dos precios</a>
+        <div class="notes-text" style="margin:10px 0 4px">O solo con fecha fija:</div>`:''}
       ${hasPhone?`<a class="btn-wa-big" id="btn-quote-wa" href="${esc(waLink(job.phone,msg))}" target="_blank" rel="noopener">📤 Enviar presupuesto por WhatsApp</a>
         ${quoteDetailMessage(job)?`<div class="quote-msg">${esc(quoteDetailMessage(job))}</div>
         <a class="btn-wa-big btn-wa-2" id="btn-quote-detail" href="${esc(waLink(job.phone,quoteDetailMessage(job)))}" target="_blank" rel="noopener">📋 Enviar el detalle (2º mensaje)</a>`:''}`
@@ -1149,6 +1156,27 @@ function quoteDetailMessage(j){
   const e=j.estimate||{};
   const extra=[Number(e.m3)?`${numEs(e.m3)} m³ aprox.`:'',vehiculosTexto((e.vehicles&&e.vehicles.length)?e.vehicles:jobVehicles(j))].filter(Boolean).join(' · ');
   return `${r}${extra?`\n\n🚚 ${extra}`:''}\n\nSi falta algo o hay algún cambio, dímelo y te ajusto el presupuesto 🙂`;
+}
+// Precio «con fecha flexible» del motor (porte pequeño y lejos: se hace cuando haya otro viaje por la zona)
+function flexibleAlt(j){
+  const mp=j.motorProposal||{};
+  const a=(mp.alternativas||[]).find(x=>x.tipo==='viaje_compartido');
+  return a&&Number(a.price)&&Number(a.price)<Number(j.price||0)?a:null;
+}
+// Mensaje con los dos precios: fecha fija (el precio elegido) y fecha flexible (el del motor)
+function quoteTwoPricesMessage(j){
+  const a=flexibleAlt(j);if(!a)return '';
+  const town=x=>String(x||'').split(',').map(y=>y.trim()).filter(Boolean).pop()||'';
+  const o=town(j.originAddress)||j.location||'',d=town(j.destinAddress)||'';
+  const ruta=o&&d?`de ${o} a ${d}`:o||d?`a ${o||d}`:'';
+  return `Hola ${firstName(j)}, ${saludoHora()}. Soy Alberto, de *Mudanzas del Sur*. Te paso el presupuesto${ruta?` para llevar tus cosas ${ruta}`:''}, con dos opciones:
+
+• *Con fecha fija: ${numEs(Number(j.price))} €.* Vamos el día que tú elijas, solo con lo tuyo.
+• *Con fecha flexible: ${numEs(Number(a.price))} €.* Lo llevamos cuando tengamos otro viaje por esa zona; te avisamos con unos días de antelación para cuadrar el día.
+
+Los dos son precio cerrado: carga, transporte y descarga, con mantas y film para proteger tus cosas.
+
+¿Cuál te viene mejor?`;
 }
 function quoteMessage(j){
   const e=j.estimate||{};
