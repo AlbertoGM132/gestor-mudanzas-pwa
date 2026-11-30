@@ -59,6 +59,11 @@ CONFIG = {
     "hotel_habitacion": 80, "personas_habitacion": 3, "comida_persona": 35,
     "km_max": 700, "horas_minimas": 2,
     "dia_extra_max_eur": 5,               # si un día más de alquiler cuesta esto o menos, se coge: queda libre para otro trabajo
+    # Segundo precio para portes pequeños y lejos: «con fecha flexible», cuando haya otro viaje por la zona.
+    # El cliente paga su parte del viaje (por volumen, con un mínimo) y entero su trabajo de carga y descarga.
+    "compartido_km_min": 100,             # km entre las dos casas para ofrecerlo
+    "compartido_m3_max": 6,               # hasta este volumen
+    "compartido_parte_min": 0.4,          # parte mínima del viaje que paga (aunque ocupe menos)
 }
 
 # Contadores del formulario → objeto del motor
@@ -438,6 +443,10 @@ def calcular_presupuesto(e, legs, tarifas=None, provincia=False, otro_trabajo_es
                                  " (ese día ya tienes un vehículo alquilado libre)" if otro_trabajo_ese_dia == "alquiler"
                                  else " (ese día ya hay uno)" if otro_trabajo_ese_dia else "")})
 
+    comp = viaje_compartido(e, m3, vehs, legs, est, res, h_trab, h_cond, noche_eur, material, t, c)
+    if comp:
+        alternativas.append(comp)
+
     dias_alquiler = max([v["days"] for v in est["vehicles"]] or [dias])
     return {"m3": m3, "vehiculos": vehs, "personas": p, "socios": socios, "dias": dias, "noches": noches,
             "dias_alquiler": dias_alquiler,
@@ -445,6 +454,27 @@ def calcular_presupuesto(e, legs, tarifas=None, provincia=False, otro_trabajo_es
             "km": round(km), "cajas": cajas, "minutos": {k: round(v) for k, v in mins.items()},
             "noche_eur": round(noche_eur, 2), "material_eur": round(material, 2), "casa_grande": casa_grande,
             "estimate": {**est, "m3": m3}, "result": res, "price": res["price"], "alternativas": alternativas}
+
+
+def viaje_compartido(e, m3, vehs, legs, est, res, h_trab, h_cond, noche_eur, material, t, c):
+    """Precio «con fecha flexible» para un porte pequeño y lejano: se hace cuando haya otro viaje por la zona.
+    Paga su parte del viaje (vehículo, km, gasoil, conducción y noche) por el volumen que ocupa, con un mínimo,
+    y entero su trabajo (carga, descarga y material). Devuelve la alternativa o None si no aplica."""
+    if e["tipo"] != "porte" or len(vehs) != 1 or vehs[0][1] != 1:
+        return None
+    if legs[1][0] < c["compartido_km_min"] or m3 > c["compartido_m3_max"]:
+        return None
+    cap = c["capacidad"]["crafter" if vehs[0][0] == "crafter" else "iveco"]
+    parte = min(1.0, max(c["compartido_parte_min"], m3 / cap))
+    horas = max(c["horas_minimas"], math.ceil((h_trab + parte * h_cond) * 2) / 2)
+    viaje = parte * (res["rent"] + res["extraKm"] + noche_eur)
+    est_c = {**est, "vehicles": [], "hours": horas, "fuel": round(parte * res["fuel"], 2),
+             "extras": round(viaje + material, 2)}
+    r = calcular(est_c, t)
+    if r["price"] >= res["price"]:
+        return None
+    return {"tipo": "viaje_compartido", "price": r["price"], "parte": round(parte, 2), "estimate": est_c,
+            "texto": f"Con fecha flexible, cuando tengamos otro viaje por la zona (paga el {round(parte * 100)} % del viaje)"}
 
 
 # ── 4. Etiqueta y textos ──────────────────────────────────────────────
@@ -588,6 +618,9 @@ def proponer_entrada(e, legs, coords, avisos=None, tarifas=None, otro_trabajo_es
                                                     "horas_conduccion", "km", "cajas", "minutos", "noche_eur", "dias_alquiler")},
                      "vehiculo": _veh_txt(r["vehiculos"])})
     elif r:
+        comp = [a for a in r["alternativas"] if a.get("tipo") == "viaje_compartido"]
+        if comp:
+            prop["alternativas"] = comp
         prop["referencia"] = {"price": r["price"], "notes": "\n".join(texto_supuestos(r, provincia)),
                               "estimate": r["estimate"],
                               "detalle": {k: r[k] for k in ("m3", "personas", "dias", "horas", "km")},
