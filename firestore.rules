@@ -20,6 +20,8 @@ service cloud.firestore {
     match /config/{docId}       { allow read, write: if esEquipo(); }
     // CRM de escritorio (repo crm-mudanzas-del-sur): una ficha por cliente
     match /clientes/{docId}     { allow read, write: if esEquipo(); }
+    // Presupuestos del CRM. El cliente no entra aquí: lee y firma a través de la función presupuesto_cliente.
+    match /presupuestos_crm/{docId} { allow read, write: if esEquipo(); }
     match /fcm_tokens/{docId} {
       allow read:  if esEquipo();
       allow write: if esEquipo() && request.resource.data.uid == request.auth.uid;
