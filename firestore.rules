@@ -22,6 +22,22 @@ service cloud.firestore {
     match /clientes/{docId}     { allow read, write: if esEquipo(); }
     // Presupuestos del CRM. El cliente no entra aquí: lee y firma a través de la función presupuesto_cliente.
     match /presupuestos_crm/{docId} { allow read, write: if esEquipo(); }
+    // Facturas del CRM. Una vez emitida, la factura no se puede borrar ni cambiar:
+    // solo se le apuntan cobros, recordatorios y qué rectificativa la corrige.
+    match /facturas/{docId} {
+      allow read: if esEquipo();
+      allow create: if esEquipo() && request.resource.data.estado == 'borrador';
+      allow update: if esEquipo() && (
+        resource.data.estado == 'borrador'
+        || request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['cobros', 'cobrado', 'actualizadoEn', 'rectificadaPor', 'recordatorioEn'])
+      );
+      allow delete: if esEquipo() && resource.data.estado == 'borrador';
+    }
+    // Registro encadenado de cada factura emitida (preparado para Verifactu): solo se añade.
+    match /registros_facturacion/{docId} {
+      allow read, create: if esEquipo();
+    }
     match /fcm_tokens/{docId} {
       allow read:  if esEquipo();
       allow write: if esEquipo() && request.resource.data.uid == request.auth.uid;
