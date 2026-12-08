@@ -225,7 +225,7 @@ def handle(req, repo_factory=FirebaseRepo, ahora=None):
     nombre_accion = (req.path or "").rstrip("/").rsplit("/", 1)[-1]
     try:
         body = json.loads(req.get_data(as_text=True) or "{}")
-        ip = (req.headers.get("X-Forwarded-For", "") or "").split(",")[0].strip()
+        ip = fw.ip_cliente(req)
         r = accion(nombre_accion, body if isinstance(body, dict) else {}, repo_factory(),
                    ahora or datetime.now(timezone.utc), ip, req.headers.get("User-Agent", ""))
         return resp(r)

@@ -48,7 +48,7 @@ MODELOS_FOTOS = [m.strip() for m in os.environ.get(
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 
 # (por minuto, por día y persona, total al día)
-LIMITES = {"chat": (8, 80, 1500), "fotos": (3, 12, 300), "estimar": (3, 8, 120), "contacto": (3, 6, 60)}
+LIMITES = {"chat": (8, 80, 1500), "fotos": (3, 12, 300), "estimar": (3, 4, 120), "contacto": (3, 4, 60)}
 MAX_FOTOS_IA = 8
 LADO_IA = 1024
 HUELVA = (37.2614, -6.9447)     # base desde la que salen los vehículos
@@ -527,12 +527,19 @@ def cliente_desde_motor(prop, datos, legs):
 
 def contacto(body, ip, repo, ahora=None):
     body = body if isinstance(body, dict) else {}
+    # Sin nada que mudar no es una solicitud: así no entran envíos vacíos (solo nombre y teléfono)
+    servicios = [s for s in (body.get("servicios") or []) if s in fw.SERVICIOS] if isinstance(body.get("servicios"), list) else []
+    if len(fw._txt(body.get("mensaje"), 1200)) < 3 and len(fw._txt(body.get("ruta"), 120)) < 3 and not servicios             and not body.get("fotos"):
+        if fw.es_bot(body) or fw._ms(body) < fw.MIN_MS:
+            return {"ok": True}
+        raise WebError(400, "Cuéntanos un poco qué necesitas: de dónde a dónde, qué hay que llevar o qué servicio buscas.")
     partes = [fw._txt(body.get("mensaje"), 1200)]
     if fw._txt(body.get("ruta"), 120):
         partes.insert(0, "Ruta: " + fw._txt(body.get("ruta"), 120))
     form = {"nombre": body.get("nombre"), "telefono": body.get("telefono"), "email": body.get("email"),
             "t": body.get("t"), "web": body.get("web"), "comentario": "\n".join(p for p in partes if p),
-            "servicios": [s for s in (body.get("servicios") or []) if s in fw.SERVICIOS]}
+            "servicios": servicios,
+            "fotos": [x for x in (body.get("fotos") or [])[:6] if isinstance(x, str)] if isinstance(body.get("fotos"), list) else []}
     try:
         res = fw.procesar(form, ip, repo, ahora=ahora,
                           extra={"origen_txt": "🌐 Llegó por el formulario de contacto de la web", "createdBy": "Web",
@@ -604,7 +611,7 @@ def handle(req, repo_factory=None, clave=None):
     if (req.content_length or 0) > fw.MAX_BODY_BYTES:
         return resp({"ok": False, "error": "Las fotos pesan demasiado. Prueba con menos fotos."}, 413)
 
-    ip = (req.headers.get("X-Forwarded-For") or req.remote_addr or "").split(",")[0].strip()
+    ip = fw.ip_cliente(req)
     body = req.get_json(silent=True)
     try:
         repo = (repo_factory or WebRepo)()
