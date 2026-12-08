@@ -71,7 +71,7 @@ def test_contacto_guarda_origen_y_enlaza_visita():
         def guardar_pregunta(s, d): preguntas.append(d)
     repo = R()
     st, b, _ = (lambda r: (r.status_code, json.loads(r.get_data()), None))(w.handle(
-        Req(path="/contacto", body={"nombre": "Lucía", "telefono": "612345678", "t": 9000,
+        Req(path="/contacto", body={"nombre": "Lucía", "telefono": "612345678", "t": 9000, "ruta": "Huelva → Lepe",
                                     "atribucion": {"sid": "abcdefghij12", "utm_source": "tiktok", "landing": "/contacto"}}),
         repo_factory=lambda: repo, clave=""))
     assert st == 200 and b["ok"]
@@ -86,8 +86,38 @@ def test_contacto_guarda_gclid_de_google_ads():
     class R(Repo):
         def marcar_lead(s, *a): pass
     repo = R()
-    w.handle(Req(path="/contacto", body={"nombre": "Ana", "telefono": "612345678", "t": 9000,
+    w.handle(Req(path="/contacto", body={"nombre": "Ana", "telefono": "612345678", "t": 9000, "servicios": ["porte"],
              "atribucion": {"sid": "abcdefghij12", "clid": "gclid", "clid_id": "Cj0KCQ<script>abc-_1"}}),
              repo_factory=lambda: repo, clave="")
     at = repo.creados[0]["attribution"]
     assert at["fuente"] == "google_ads" and at["gclid"] == "Cj0KCQscriptabc-_1"
+
+
+def test_ip_real_es_la_que_anade_google():
+    import formulario_web as fw
+    class R:
+        headers = {"X-Forwarded-For": "9.9.9.9, 5.6.7.8"}; remote_addr = "10.0.0.1"
+    assert fw.ip_cliente(R()) == "5.6.7.8"
+    R.headers = {}
+    assert fw.ip_cliente(R()) == "10.0.0.1"
+
+
+def test_ip_falsa_no_salta_el_limite():
+    vistas = []
+    class R(Repo):
+        def limitar(s, accion, huella, *a): vistas.append(huella); return True
+    for falsa in ("1.1.1.1", "2.2.2.2"):
+        q = Req(path="/contacto", body={"nombre": "Ana", "telefono": "612345678", "t": 9000, "mensaje": "Un sofá a Lepe"})
+        q.headers["X-Forwarded-For"] = f"{falsa}, 8.8.8.8"
+        w.handle(q, repo_factory=R, clave="")
+    assert len(vistas) == 2 and vistas[0] == vistas[1]
+
+
+def test_contacto_vacio_no_se_guarda():
+    repo = Repo()
+    r = w.handle(Req(path="/contacto", body={"nombre": "Ana", "telefono": "612345678", "t": 9000, "mensaje": "  "}),
+                 repo_factory=lambda: repo, clave="")
+    assert r.status_code == 400 and "qué necesitas" in json.loads(r.get_data())["error"]
+    r = w.handle(Req(path="/contacto", body={"nombre": "Ana", "telefono": "612345678", "t": 100}),
+                 repo_factory=lambda: repo, clave="")
+    assert r.status_code == 200 and not repo.creados

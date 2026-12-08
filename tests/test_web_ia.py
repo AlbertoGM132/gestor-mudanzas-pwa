@@ -289,3 +289,44 @@ def test_motor_no_recalcula_lo_que_ya_trae_la_calculadora():
     import motor_app
     assert motor_app.debe_calcular(None, {"stage": "solicitud", "motorProposal": {"price": 300}}) is False
     assert motor_app.debe_calcular(None, {"stage": "solicitud"}) is True
+
+
+def test_maximo_dos_solicitudes_al_dia_por_telefono():
+    class R(Repo):
+        def solicitudes_telefono(s, tel, desde): return sum(1 for c in s.creados if c["phone"] == tel)
+    repo = R()
+    body = {"nombre": "Juan", "telefono": "600123123", "t": 9000, "mensaje": "un sofá"}
+    w.contacto(body, "1", repo); w.contacto({**body, "mensaje": "otra"}, "2", repo)
+    try:
+        w.contacto({**body, "mensaje": "y otra"}, "3", repo); assert False
+    except w.WebError as e:
+        assert e.status == 429 and "WhatsApp" in e.mensaje
+    assert len(repo.creados) == 2
+    w.contacto({**body, "telefono": "600999888"}, "4", repo)   # otra persona sí puede
+    assert len(repo.creados) == 3
+
+
+def test_maximo_dos_solicitudes_al_dia_por_ip():
+    class R(Repo):
+        def __init__(s): super().__init__(); s.n = {}
+        def contar_envio(s, huella, periodo, dia, lim_ip, lim_dia):
+            assert lim_ip == 2 and periodo == dia
+            if s.n.get(huella, 0) >= lim_ip: return False
+            s.n[huella] = s.n.get(huella, 0) + 1; return True
+    repo = R()
+    for i, tel in enumerate(("600000001", "600000002", "600000003")):
+        try:
+            w.contacto({"nombre": "Juan", "telefono": tel, "t": 9000, "servicios": ["porte"]}, "5.5.5.5", repo)
+        except w.WebError as e:
+            assert i == 2 and e.status == 429
+    assert len(repo.creados) == 2
+
+
+def test_contacto_guarda_fotos():
+    import base64, io
+    from PIL import Image
+    b = io.BytesIO(); Image.new("RGB", (40, 30), "red").save(b, "JPEG")
+    foto = "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()
+    repo = Repo()
+    w.contacto({"nombre": "Ana", "telefono": "600111333", "t": 9000, "fotos": [foto] * 8}, "1", repo)
+    assert len(repo.creados[0]["photos"]) == 6 and len(repo.fotos) == 6

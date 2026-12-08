@@ -9,7 +9,8 @@ desde la app o desde Claude, y avisa al equipo con una notificación push.
 Antispam, sin molestar al cliente:
   - campo trampa oculto ('web') que solo rellenan los bots;
   - tiempo mínimo desde que se abre la página;
-  - máximo de envíos por IP y hora, y máximo diario total.
+  - máximo 2 solicitudes al día por persona (por IP y por teléfono, sumando contacto,
+    calculadora y formulario) y máximo diario total. Si se equivoca, que nos escriba.
 A los bots se les responde "ok" sin guardar nada, para no darles pistas.
 
 La lógica está en `procesar()` (sin Firebase) para poder probarla; el endpoint
@@ -33,8 +34,10 @@ LADO_FOTO = 1600                        # px del lado mayor al guardar
 MIN_MS = 4000                           # menos que esto desde que abrió la página = bot
 TRAMPA_MS = 20000                       # campo trampa relleno pasado este tiempo = autorrelleno del navegador, no bot
 AVISO_TRAMPA = "⚠️ El campo oculto anti-bots venía relleno (seguramente el autorrelleno del navegador). Revisa que sea una persona."
-LIMITE_IP_HORA = 4
+LIMITE_PERSONA_DIA = 2                  # solicitudes al día por IP y por teléfono: una basta; si se equivoca, WhatsApp
 LIMITE_DIA = 40
+MSG_LIMITE = ("Ya hemos recibido tu solicitud y la estamos revisando. Si quieres cambiar o añadir algo, "
+              "escríbenos por WhatsApp al 659 71 52 71.")
 
 SERVICIOS = {
     "mudanza": "Mudanza completa",
@@ -207,6 +210,14 @@ def claves_formulario(body, raw_inv, comentario):
             "comentario": comentario or False, "entrega": body.get("entrega") if body.get("entrega") in ENTREGA else None}
 
 
+def ip_cliente(req):
+    """La IP real de quien envía. En X-Forwarded-For el cliente puede poner lo que quiera delante;
+    la ÚLTIMA la añade el balanceador de Google y es la que se conectó de verdad. Con la primera,
+    un script cambiaba de "IP" en cada envío y se saltaba todos los límites por persona."""
+    partes = [x.strip() for x in (req.headers.get("X-Forwarded-For") or "").split(",") if x.strip()]
+    return partes[-1] if partes else (req.remote_addr or "").strip()
+
+
 def huella_ip(ip, dia):
     """No guardamos la IP: solo un resumen que cambia cada día."""
     return hashlib.sha256(f"mds-form|{dia}|{ip}".encode()).hexdigest()[:20]
@@ -252,11 +263,18 @@ def procesar(body, ip, repo, ahora=None, extra=None):
         raise FormError(400, "Pon tu nombre para saber a quién contestar.")
     tel = telefono(body.get("telefono"))
 
-    # 3) Límites de envíos
-    huella = huella_ip(ip or "?", ahora.strftime("%Y%m%d"))
-    if not repo.contar_envio(huella, ahora.strftime("%Y%m%d%H"), ahora.strftime("%Y%m%d"),
-                             LIMITE_IP_HORA, LIMITE_DIA):
-        raise FormError(429, "Hemos recibido varias solicitudes seguidas. " + MSG_WHATSAPP)
+    # 3) Límites de envíos: máximo 2 al día por persona (mismo teléfono o misma IP)
+    contar_tel = getattr(repo, "solicitudes_telefono", None)
+    if contar_tel:
+        try:
+            n_tel = contar_tel(tel, ahora - timedelta(hours=24))
+        except Exception:
+            n_tel = 0
+        if n_tel >= LIMITE_PERSONA_DIA:
+            raise FormError(429, MSG_LIMITE)
+    dia = ahora.strftime("%Y%m%d")
+    if not repo.contar_envio(huella_ip(ip or "?", dia), dia, dia, LIMITE_PERSONA_DIA, LIMITE_DIA):
+        raise FormError(429, MSG_LIMITE)
 
     # 4) Resto del formulario (todo opcional)
     servicios = [SERVICIOS[s] for s in (body.get("servicios") or []) if s in SERVICIOS]
@@ -373,7 +391,8 @@ class FirebaseFormRepo:
         self._fs = firestore
 
     def contar_envio(self, huella, hora, dia, lim_ip, lim_dia):
-        """Suma el envío si cabe en los límites. Devuelve False si se pasa."""
+        """Suma el envío si cabe en los límites. Devuelve False si se pasa.
+        `hora` es el periodo del límite por IP (ahora el día: AAAAMMDD)."""
         db, fs = self._db, self._fs
         ref_ip = db.collection("formulario_limites").document(huella)
         ref_dia = db.collection("formulario_limites").document("_dia")
@@ -400,6 +419,15 @@ class FirebaseFormRepo:
         blob.upload_from_string(jpeg, content_type="image/jpeg")
         return (f"https://firebasestorage.googleapis.com/v0/b/{self._bucket.name}/o/"
                 f"{quote(ruta, safe='')}?alt=media&token={token}")
+
+    def solicitudes_telefono(self, tel, desde):
+        """Cuántas solicitudes ha creado este teléfono desde `desde`."""
+        n = 0
+        for d in self._db.collection("trabajos").where("phone", "==", tel).limit(50).stream():
+            creado = (d.to_dict() or {}).get("createdAt")
+            if creado is not None and creado >= desde:
+                n += 1
+        return n
 
     def reciente_mismo_telefono(self, tel, desde):
         """La solicitud más reciente con este teléfono creada después de `desde`, o None."""
@@ -443,7 +471,7 @@ def handle(req, repo_factory=FirebaseFormRepo):
     if (req.content_length or 0) > MAX_BODY_BYTES:
         return _json({"ok": False, "error": "Las fotos pesan demasiado. Prueba con menos fotos o " + MSG_WHATSAPP.lower()}, 413)
     body = req.get_json(silent=True)
-    ip = (req.headers.get("X-Forwarded-For") or req.remote_addr or "").split(",")[0].strip()
+    ip = ip_cliente(req)
     try:
         return _json(procesar(body, ip, repo_factory()))
     except FormError as e:
