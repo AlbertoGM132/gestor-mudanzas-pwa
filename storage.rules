@@ -18,6 +18,12 @@ service firebase.storage {
       allow write: if esEquipo();
     }
 
+    // Firmas de presupuestos aceptados: solo las sube el servidor
+    match /firmas/{allPaths=**} {
+      allow read:  if esEquipo();
+      allow write: if false;
+    }
+
     // PDFs de presupuestos
     match /presupuestos/{userId}/{allPaths=**} {
       allow read, write: if esEquipo();
