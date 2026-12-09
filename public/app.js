@@ -80,7 +80,7 @@ const $ = id => document.getElementById(id);
 const esc = s => (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const fmt = n => Number(n||0).toFixed(2);
 let toastT;
-function toast(msg,type=''){clearTimeout(toastT);const t=$('toast');t.textContent=msg;t.className='show '+type;toastT=setTimeout(()=>t.className='',3200)}
+function toast(msg,type='',ms=3200){clearTimeout(toastT);const t=$('toast');t.textContent=msg;t.className='show '+type;toastT=setTimeout(()=>t.className='',ms)}
 // Colores de estado: vienen del CSS (cambian con el tema claro/oscuro)
 // Punto exacto que marcó el cliente en la calculadora web → abre Google Maps
 function mapLink(c){
@@ -708,7 +708,7 @@ async function readTicket(file,jobId,ctx,rerender){
         msg:b.importe?'Leído por la IA: revisa el importe y guarda':b.es_ticket?'No se lee el total: escríbelo':'No parece un ticket: escribe el importe'});
     }catch(e){if(mine())expDraft.msg='No he podido leer el ticket: escribe el importe';}
   }catch(e){
-    toast('Error subiendo la foto','err');
+    console.error('Subida de ticket',e);toast(storageErrorMsg(e),'err',6000);
     if(mine()){expDraft.photo=null;expDraft.msg='La foto no se ha subido: puedes guardarlo sin ticket';}
   }finally{if(mine()){expDraft.reading=false;rerender();}}
 }
@@ -2076,12 +2076,30 @@ function renderFormTab(){
   }
 }
 
+// Motivo claro de un fallo de Storage, para que no se quede en «Error subiendo foto»
+function storageErrorMsg(e){
+  const c=(e&&e.code)||'';
+  if(c==='storage/quota-exceeded')return 'Firebase Storage ha llegado a su cuota: revisa el plan y la facturación en la consola de Firebase';
+  if(c==='storage/unauthorized')return 'No tienes permiso para subir fotos (o la foto pesa más de 10 MB)';
+  if(c==='storage/unauthenticated')return 'La sesión ha caducado: vuelve a entrar';
+  if(c==='storage/retry-limit-exceeded'||c==='storage/server-file-wrong-size'||!navigator.onLine)return 'Sin conexión estable: inténtalo de nuevo';
+  if(c==='storage/canceled')return 'Subida cancelada';
+  return 'Error subiendo la foto'+(c?` (${c.replace('storage/','')})`:'');
+}
+
 async function uploadFormPhoto(file){
   if(!file.type.startsWith('image/'))return;
   if(file.size>50*1024*1024){toast('Foto > 50 MB','err');return;}
   const prog=$('photo-prog');if(prog)prog.style.display='flex';
-  const path=`trabajos/${auth.currentUser.uid}/${Date.now()}_${file.name}`;
-  const task=uploadBytesResumable(sRef(storage,path),file);
+  const pl0=$('photo-plabel');if(pl0)pl0.textContent='Preparando foto…';
+  // Se reduce a 2000 px en JPEG: sube rápido, ocupa poco y no pasa del límite de 10 MB de las reglas
+  const blob=await shrinkImage(file,2000,0.85);
+  if(blob.size>=10*1024*1024){toast('La foto pesa más de 10 MB y no se ha podido reducir','err',6000);
+    if(prog)prog.style.display='none';return;}
+  const jpg=blob!==file;
+  const base=file.name.replace(/\.[^.]*$/,'').replace(/[^\w-]+/g,'_').slice(0,40)||'foto';
+  const path=`trabajos/${auth.currentUser.uid}/${Date.now()}_${base}${jpg?'.jpg':(file.name.match(/\.[^.]*$/)||[''])[0]}`;
+  const task=uploadBytesResumable(sRef(storage,path),blob,{contentType:jpg?'image/jpeg':file.type});
   try{
     const url=await new Promise((res,rej)=>task.on('state_changed',
       s=>{const p=Math.round(s.bytesTransferred/s.totalBytes*100);
@@ -2090,7 +2108,7 @@ async function uploadFormPhoto(file){
       rej,async()=>res(await getDownloadURL(task.snapshot.ref))
     ));
     formPhotos.push({url,storagePath:path});renderFormTab();toast('Foto añadida ✓','ok');
-  }catch(e){toast('Error subiendo foto','err');}
+  }catch(e){console.error('Subida de foto',e);toast(storageErrorMsg(e),'err',6000);}
   finally{const prog=$('photo-prog');if(prog)prog.style.display='none';}
 }
 
