@@ -23,14 +23,14 @@ service cloud.firestore {
     // Presupuestos del CRM. El cliente no entra aquí: lee y firma a través de la función presupuesto_cliente.
     match /presupuestos_crm/{docId} { allow read, write: if esEquipo(); }
     // Facturas del CRM. Una vez emitida, la factura no se puede borrar ni cambiar:
-    // solo se le apuntan cobros, recordatorios y qué rectificativa la corrige.
+    // solo se le apuntan cobros, recordatorios, qué rectificativa la corrige y el enlace para el cliente.
     match /facturas/{docId} {
       allow read: if esEquipo();
       allow create: if esEquipo() && request.resource.data.estado == 'borrador';
       allow update: if esEquipo() && (
         resource.data.estado == 'borrador'
         || request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['cobros', 'cobrado', 'actualizadoEn', 'rectificadaPor', 'recordatorioEn'])
+             .hasOnly(['cobros', 'cobrado', 'actualizadoEn', 'rectificadaPor', 'recordatorioEn', 'token', 'enviadaEn'])
       );
       allow delete: if esEquipo() && resource.data.estado == 'borrador';
     }
