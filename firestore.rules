@@ -24,6 +24,9 @@ service cloud.firestore {
     match /presupuestos_crm/{docId} { allow read, write: if esEquipo(); }
     // Tareas apuntadas a mano en el CRM
     match /tareas/{docId}       { allow read, write: if esEquipo(); }
+    // Gastos del CRM (con foto o PDF del ticket en Storage gastos/) y gastos fijos que se repiten
+    match /gastos/{docId}       { allow read, write: if esEquipo(); }
+    match /gastos_fijos/{docId} { allow read, write: if esEquipo(); }
     // Facturas del CRM. Una vez emitida, la factura no se puede borrar ni cambiar:
     // solo se le apuntan cobros, recordatorios, qué rectificativa la corrige y el enlace para el cliente.
     match /facturas/{docId} {
