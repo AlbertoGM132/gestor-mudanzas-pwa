@@ -39,6 +39,17 @@ service firebase.storage {
                    && request.resource.contentType.matches('image/.*');
     }
 
+    // Tickets y facturas de gastos del CRM (foto o PDF)
+    match /gastos/{userId}/{allPaths=**} {
+      allow read:   if esEquipo();
+      allow delete: if esEquipo();
+      allow create, update: if esEquipo()
+                   && request.auth.uid == userId
+                   && request.resource.size < 10 * 1024 * 1024
+                   && (request.resource.contentType.matches('image/.*')
+                       || request.resource.contentType == 'application/pdf');
+    }
+
     // Inventario
     match /inventario/{userId}/{allPaths=**} {
       allow read:  if esEquipo();
