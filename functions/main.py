@@ -357,3 +357,6 @@ from motor_app import motor_presupuesto  # noqa: E402,F401
 
 # ── CRM: página pública donde el cliente ve, acepta y firma su presupuesto ──
 from presupuesto_cliente import presupuesto_cliente  # noqa: E402,F401
+
+# ── CRM: página pública donde el cliente ve y descarga su factura ──
+from factura_cliente import factura_cliente  # noqa: E402,F401
