@@ -158,7 +158,7 @@ const METRICAS = { seguidores: "Seguidores", alcance: "Alcance", visualizaciones
 const ORIGENES = [["instagram", "Instagram"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["google_ads", "Google Ads"], ["google_perfil", "Perfil de Google"],
   ["google", "Google (búsqueda)"], ["whatsapp", "WhatsApp"], ["boca_a_boca", "Boca a boca"], ["repetidor", "Cliente que repite"], ["telefono", "Llamada"],
   ["offline", "Flyers, QR y vehículos"], ["otras_webs", "Otras webs"], ["directo", "Directo"]];
-const ETAPAS = { solicitud: "Solicitud", presupuestado: "Presupuestado", aceptado: "Aceptado", programado: "Programado", completado: "Hecho", perdido: "Perdido" };
+const ETAPAS = { solicitud: "Solicitud", en_tramite: "En trámite", presupuestado: "Presupuestado", aceptado: "Aceptado", programado: "Programado", completado: "Hecho", perdido: "Perdido" };
 const nombreDia = (d) => diaFmt.format(new Date(d + "T12:00:00"));
 
 function kpi(etiqueta, k, fmt = n) {
