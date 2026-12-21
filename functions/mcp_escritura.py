@@ -19,8 +19,8 @@ REUSABLE = {"Mantas de protección", "Fajas de carga", "Traspaleta", "Escalera",
 CONSUMIBLES = ["Cajas pequeñas", "Cajas grandes", "Papel burbuja", "Papel de embalaje",
                "Cinta adhesiva", "Plástico film", "Esquineros"]
 SERVICIOS = ["Mudanza completa", "Porte", "Desmontaje y montaje", "Embalaje", "Vajilla / frágil", "Otro"]
-ETAPAS = ["solicitud", "presupuestado", "aceptado", "perdido"]
-STAGE_AT = {"presupuestado": "quotedAt", "aceptado": "acceptedAt", "programado": "scheduledAt", "perdido": "lostAt"}
+ETAPAS = ["solicitud", "en_tramite", "presupuestado", "aceptado", "perdido"]
+STAGE_AT = {"en_tramite": "contactedAt", "presupuestado": "quotedAt", "aceptado": "acceptedAt", "programado": "scheduledAt", "perdido": "lostAt"}
 PARKING = {"puerta": "puerta", "30": "30", "100": "100", "mas": "mas"}
 
 
@@ -194,8 +194,8 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": ESTIMACION, "additionalProperties": False},
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "listar_solicitudes", "title": "Listar solicitudes",
-     "description": "Lista las solicitudes sin fecha del embudo (solicitud, presupuestado, aceptado), con días en esa etapa, precio y lo que falta. Opcional: filtrar por etapa.",
-     "inputSchema": {"type": "object", "properties": {"etapa": {"type": "string", "enum": ["solicitud", "presupuestado", "aceptado", "perdido"]}}, "additionalProperties": False},
+     "description": "Lista las solicitudes sin fecha del embudo (solicitud, en_tramite = ya hablando con el cliente sin presupuesto, presupuestado, aceptado), con días en esa etapa, precio y lo que falta. Opcional: filtrar por etapa.",
+     "inputSchema": {"type": "object", "properties": {"etapa": {"type": "string", "enum": ["solicitud", "en_tramite", "presupuestado", "aceptado", "perdido"]}}, "additionalProperties": False},
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "crear_solicitud", "title": "Crear solicitud",
      "description": "Crea en MudanzaPro una solicitud nueva (sin fecha) con los datos del cliente, servicios, origen/destino con accesos y notas. Si se pasa 'presupuesto', lo calcula y la deja como 'presupuestado'. Pide confirmación a Alberto antes de crear.",
@@ -203,7 +203,7 @@ TOOLS = [
                      "required": ["cliente"], "additionalProperties": False},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}},
     {"name": "actualizar_solicitud", "title": "Actualizar solicitud",
-     "description": "Completa o corrige datos de un trabajo NO completado (cliente, teléfono, población, servicios, origen/destino, notas) y opcionalmente cambia la etapa (solicitud, presupuestado, aceptado, perdido) o lo programa con 'fecha' (YYYY-MM-DD) y 'dias'. No borra nada.",
+     "description": "Completa o corrige datos de un trabajo NO completado (cliente, teléfono, población, servicios, origen/destino, notas) y opcionalmente cambia la etapa (solicitud, en_tramite, presupuestado, aceptado, perdido) o lo programa con 'fecha' (YYYY-MM-DD) y 'dias'. No borra nada.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, **DATOS,
                      "etapa": {"type": "string", "enum": ETAPAS},
                      "fecha": {"type": "string", "description": "YYYY-MM-DD: programa el trabajo en el calendario."},
@@ -253,7 +253,7 @@ def tool_calcular(repo, args):
 def tool_listar_solicitudes(repo, args, resumen, dias_desde):
     etapa = args.get("etapa")
     filas = []
-    for doc_id, d in repo.solicitudes([etapa] if etapa else ["solicitud", "presupuestado", "aceptado"]):
+    for doc_id, d in repo.solicitudes([etapa] if etapa else ["solicitud", "en_tramite", "presupuestado", "aceptado"]):
         if d.get("date"):
             continue
         r = resumen(doc_id, d)
@@ -334,7 +334,7 @@ def tool_guardar_presupuesto(repo, args, now):
     precio = res["price"] if precio is None else (int(precio) if float(precio).is_integer() else round(float(precio), 2))
     data = {"estimate": {**est, "result": res, "at": datetime.utcnow().isoformat() + "Z", "by": "Claude"},
             "price": str(precio), "updatedBy": "Claude", "updatedAt": now}
-    if not actual.get("date") and (actual.get("stage") or "solicitud") == "solicitud":
+    if not actual.get("date") and (actual.get("stage") or "solicitud") in ("solicitud", "en_tramite"):
         data.update({"stage": "presupuestado", "quotedAt": now})
     repo.actualizar(doc_id, data)
     return {"id": doc_id, "precio": precio, "calculado": res, "etapa": data.get("stage", actual.get("stage") or "programado")}

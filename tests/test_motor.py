@@ -176,6 +176,8 @@ def test_cuando_calcular():
     assert not motor_app.debe_calcular(None, {**nueva, "price": "300"})
     assert not motor_app.debe_calcular(None, {**nueva, "date": "2026-11-02"})
     assert not motor_app.debe_calcular(None, {**nueva, "stage": "aceptado"})
+    tramite = {**nueva, "stage": "en_tramite"}                                       # ya hablando con el cliente
+    assert motor_app.debe_calcular(tramite, {**tramite, "motorRecalc": "2026-12-21T10:00"})
 
 
 class RepoFalso:

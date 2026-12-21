@@ -21,7 +21,7 @@ def debe_calcular(antes, despues):
     """True si toca calcular: solicitud nueva sin fecha ni precio, o recálculo pedido desde la app."""
     if not despues or despues.get("date") or despues.get("price"):
         return False
-    if (despues.get("stage") or "solicitud") != "solicitud":
+    if (despues.get("stage") or "solicitud") not in ("solicitud", "en_tramite"):
         return False
     if antes is None:
         # La calculadora de la web ya guarda la propuesta del motor al crear la solicitud

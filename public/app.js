@@ -45,11 +45,12 @@ const SERVICES = ["Mudanza completa","Porte","Desmontaje y montaje","Embalaje","
 const ELEV_LABEL = v => v===true?'Sí':v===false?'No':'¿?';
 // Embudo: los trabajos sin fecha son solicitudes; al ponerles fecha pasan a "programado"
 const PIPELINE = [
-  {id:'solicitud',     label:'Solicitudes',          short:'Solicitud',     icon:'📥', hint:'Recogiendo información'},
+  {id:'solicitud',     label:'Solicitudes',          short:'Solicitud',     icon:'📥', hint:'Sin contestar todavía'},
+  {id:'en_tramite',    label:'En trámite',           short:'En trámite',    icon:'💬', hint:'Hablando con el cliente, falta mandar el presupuesto'},
   {id:'presupuestado', label:'Presupuesto enviado',  short:'Presupuestado', icon:'📨', hint:'Esperando respuesta'},
   {id:'aceptado',      label:'Aceptados sin fecha',  short:'Aceptado',      icon:'🤝', hint:'Falta cerrar la fecha'},
 ];
-const STAGE_LABEL={solicitud:'Solicitud',presupuestado:'Presupuestado',aceptado:'Aceptado',perdido:'Perdido',programado:'Programado',completado:'Completado'};
+const STAGE_LABEL={solicitud:'Solicitud',en_tramite:'En trámite',presupuestado:'Presupuestado',aceptado:'Aceptado',perdido:'Perdido',programado:'Programado',completado:'Completado'};
 function jobStage(j){return j.status==='completado'?'completado':j.date?'programado':(j.stage||'solicitud')}
 const PARKING=[['puerta','En la puerta'],['30','A menos de 30 m'],['100','De 30 a 100 m'],['mas','A más de 100 m']];
 function accessLabel(a){
@@ -250,7 +251,7 @@ document.addEventListener('keydown',e=>{
 // ════════════════════════════════════════
 //  SOLICITUDES (embudo: trabajos sin fecha)
 // ════════════════════════════════════════
-const STAGE_AT={presupuestado:'quotedAt',aceptado:'acceptedAt',programado:'scheduledAt',perdido:'lostAt'};
+const STAGE_AT={en_tramite:'contactedAt',presupuestado:'quotedAt',aceptado:'acceptedAt',programado:'scheduledAt',perdido:'lostAt'};
 let pipeline=[],pipeUnsub;
 function subscribePipeline(){
   if(pipeUnsub)pipeUnsub();
@@ -790,7 +791,7 @@ function renderDetailView(){
     <div class="detail-section pipe-actions">
       <div class="detail-section-title">📥 ${STAGE_LABEL[st]}${stageSince(job)!=null?` · hace ${stageSince(job)} día${stageSince(job)===1?'':'s'}`:''}</div>
       <div class="pipe-btns">
-        ${st==='solicitud'?`<button class="btn btn-ghost btn-sm" data-stage="presupuestado">📨 Presupuesto enviado</button>`:''}
+        ${st==='solicitud'||st==='en_tramite'?`<button class="btn btn-ghost btn-sm" data-stage="presupuestado">📨 Presupuesto enviado</button>`:''}
         ${st!=='aceptado'&&st!=='perdido'?`<button class="btn btn-ghost btn-sm" data-stage="aceptado">🤝 Aceptado</button>`:''}
         ${st!=='perdido'?`<button class="btn btn-ghost btn-sm" data-stage="perdido">✖ Perdido</button>`:`<button class="btn btn-ghost btn-sm" data-stage="solicitud">↺ Recuperar</button>`}
       </div>
@@ -926,13 +927,14 @@ function renderDetailView(){
     const pe=JSON.parse(JSON.stringify(curJob.proposal.estimate||{}));
     openQuote({...pe,matQty:pe.matQty||{},vehicles:pe.vehicles||[]});
   };
-  if($('btn-quote-wa2'))$('btn-quote-wa2').addEventListener('click',()=>{
-    if(jobStage(curJob)==='solicitud')setStage(curJob,'presupuestado').then(()=>{toast('📨 Marcado como presupuesto enviado','ok');renderDetailView();}).catch(()=>{});
-  });
-  if($('btn-quote-wa'))$('btn-quote-wa').addEventListener('click',()=>{
-    // El enlace abre WhatsApp; a la vez la solicitud pasa a «Presupuesto enviado»
-    if(jobStage(curJob)==='solicitud')setStage(curJob,'presupuestado').then(()=>{toast('📨 Marcado como presupuesto enviado','ok');renderDetailView();}).catch(()=>{});
-  });
+  // Los botones de enviar el presupuesto abren WhatsApp y a la vez la solicitud pasa a «Presupuesto enviado»
+  ['btn-quote-wa2','btn-quote-wa','btn-quote-detail'].forEach(id=>{if($(id))$(id).addEventListener('click',()=>{
+    if(['solicitud','en_tramite'].includes(jobStage(curJob)))setStage(curJob,'presupuestado').then(()=>{toast('📨 Marcado como presupuesto enviado','ok');renderDetailView();}).catch(()=>{});
+  });});
+  // Cualquier otro botón que abre el chat (pedir fotos, abrir chat…) sin mandar presupuesto: la solicitud pasa a «En trámite»
+  cont.querySelectorAll('a.wa-btn').forEach(a=>a.addEventListener('click',()=>{
+    if(jobStage(curJob)==='solicitud')setStage(curJob,'en_tramite').then(()=>{toast('💬 Solicitud en trámite','ok');if(curView==='detail')renderDetailView();}).catch(()=>{});
+  }));
   $('btn-del-job').onclick=async()=>{
     if(!confirm('¿Eliminar este trabajo?'))return;
     try{await deleteDoc(doc(db,'trabajos',curJob.id));toast('Trabajo eliminado');showView('day');}
